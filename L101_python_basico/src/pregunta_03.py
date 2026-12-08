@@ -1,3 +1,6 @@
+from ._datos import leer_registros
+
+
 def pregunta_03():
     """
     Sume los valores de la segunda columna (`value`) para cada letra de la
@@ -9,4 +12,7 @@ def pregunta_03():
         [("A", 53), ("B", 36), ("C", 27), ...]
     """
 
-    raise NotImplementedError
+    sumas = {}
+    for registro in leer_registros():
+        sumas[registro["letter"]] = sumas.get(registro["letter"], 0) + registro["value"]
+    return sorted(sumas.items())

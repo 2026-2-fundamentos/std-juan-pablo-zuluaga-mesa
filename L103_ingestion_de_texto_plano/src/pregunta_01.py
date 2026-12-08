@@ -1,3 +1,7 @@
+import re
+
+import pandas as pd
+
 def pregunta_01():
     """
     El archivo `data/clusters_report.txt` es un reporte de clústeres de
@@ -26,4 +30,37 @@ def pregunta_01():
         ...
     """
 
-    raise NotImplementedError
+    with open("data/clusters_report.txt", encoding="utf-8") as archivo:
+        lineas = archivo.read().splitlines()
+
+    # El encabezado termina en la línea de guiones; después vienen los bloques
+    # de cada clúster, separados por líneas en blanco.
+    inicio = next(i for i, linea in enumerate(lineas) if linea.startswith("---")) + 1
+
+    bloques, actual = [], []
+    for linea in lineas[inicio:]:
+        if linea.strip():
+            actual.append(linea.strip())
+        elif actual:
+            bloques.append(actual)
+            actual = []
+    if actual:
+        bloques.append(actual)
+
+    filas = []
+    for bloque in bloques:
+        primera = re.match(r"(\d+)\s+(\d+)\s+([\d,]+)\s*%\s+(.*)", bloque[0])
+        cluster, cantidad, porcentaje, texto = primera.groups()
+        palabras = " ".join([texto, *bloque[1:]])
+        palabras = re.sub(r"\s+", " ", palabras).strip().rstrip(".")
+        palabras = re.sub(r"\s*,\s*", ", ", palabras)
+        filas.append(
+            {
+                "cluster": int(cluster),
+                "cantidad_de_palabras_clave": int(cantidad),
+                "porcentaje_de_palabras_clave": float(porcentaje.replace(",", ".")),
+                "principales_palabras_clave": palabras,
+            }
+        )
+
+    return pd.DataFrame(filas)

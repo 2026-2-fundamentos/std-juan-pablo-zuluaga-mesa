@@ -1,3 +1,24 @@
+import json
+import re
+from pathlib import Path
+
+import pandas as pd
+
+REQUIRED_COLUMNS = [
+    "supplier_id",
+    "supplier",
+    "country",
+    "city",
+    "purchase_date",
+    "amount",
+    "discount",
+    "weight",
+    "units",
+    "unit_price",
+    "contact_email",
+]
+
+
 def main():
     """
     Antes de limpiar o analizar un conjunto de datos, un analista debe
@@ -48,4 +69,43 @@ def main():
         }
     """
 
-    raise NotImplementedError
+    df = pd.read_csv(
+        "data/ventas.csv.gz",
+        dtype=str,  # se lee todo como texto para no alterar ningún valor
+        keep_default_na=False,
+    )
+    df.columns = [
+        re.sub(r"\s+", "_", column.replace("\ufeff", "").strip().lower())
+        for column in df.columns
+    ]
+
+    missing = df.apply(lambda column: column.str.strip().isin(["", "N/A"]))
+
+    emails = df["contact_email"].str.strip()
+    valid_email = emails.str.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+
+    units = pd.to_numeric(df["units"], errors="coerce").dropna()
+
+    report = {
+        "row_count": len(df),
+        "column_count": df.shape[1],
+        "missing_required_columns": sorted(set(REQUIRED_COLUMNS) - set(df.columns)),
+        "unexpected_columns": sorted(set(df.columns) - set(REQUIRED_COLUMNS)),
+        "duplicate_row_count": int(df.duplicated().sum()),
+        "duplicate_supplier_id_row_count": int(
+            df["supplier_id"].duplicated(keep=False).sum()
+        ),
+        "missing_value_count_by_column": {
+            column: int(missing[column].sum()) for column in df.columns
+        },
+        "invalid_email_count": int((~valid_email & ~missing["contact_email"]).sum()),
+        "invalid_unit_count": int(((units <= 0) | (units % 1 != 0)).sum()),
+        "country_values": sorted(df["country"].unique().tolist()),
+    }
+
+    output = Path("submission")
+    output.mkdir(parents=True, exist_ok=True)
+    (output / "data_quality_report.json").write_text(
+        json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    return report

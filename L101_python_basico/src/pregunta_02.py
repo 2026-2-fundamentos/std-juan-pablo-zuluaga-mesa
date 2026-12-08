@@ -1,3 +1,6 @@
+from ._datos import leer_registros
+
+
 def pregunta_02():
     """
     Cuente cuántos registros hay para cada letra de la primera columna
@@ -9,4 +12,7 @@ def pregunta_02():
         [("A", 8), ("B", 7), ("C", 5), ...]
     """
 
-    raise NotImplementedError
+    conteo = {}
+    for registro in leer_registros():
+        conteo[registro["letter"]] = conteo.get(registro["letter"], 0) + 1
+    return sorted(conteo.items())

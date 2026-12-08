@@ -1,3 +1,6 @@
+from ._datos import leer_registros
+
+
 def pregunta_11():
     """
     La cuarta columna (`codes`) contiene letras minúsculas separadas por
@@ -10,4 +13,8 @@ def pregunta_11():
         {"a": 122, "b": 49, "c": 91, ...}
     """
 
-    raise NotImplementedError
+    sumas = {}
+    for registro in leer_registros():
+        for codigo in registro["codes"]:
+            sumas[codigo] = sumas.get(codigo, 0) + registro["value"]
+    return dict(sorted(sumas.items()))

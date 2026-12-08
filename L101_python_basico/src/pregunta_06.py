@@ -1,3 +1,6 @@
+from ._datos import leer_registros
+
+
 def pregunta_06():
     """
     La quinta columna (`metrics`) contiene pares `clave:valor` separados por
@@ -13,4 +16,8 @@ def pregunta_06():
         [("aaa", 1, 9), ("bbb", 1, 9), ...]
     """
 
-    raise NotImplementedError
+    valores = {}
+    for registro in leer_registros():
+        for clave, numero in registro["metrics"].items():
+            valores.setdefault(clave, []).append(numero)
+    return [(clave, min(lista), max(lista)) for clave, lista in sorted(valores.items())]
