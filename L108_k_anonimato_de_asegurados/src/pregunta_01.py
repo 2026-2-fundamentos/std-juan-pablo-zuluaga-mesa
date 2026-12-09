@@ -1,3 +1,54 @@
+import json
+from pathlib import Path
+
+import pandas as pd
+
+K = 5
+ORIGINAL_QUASI_IDENTIFIERS = ["age", "sex", "bmi", "children", "region"]
+SCHEMES = {
+    "with_children": ["age_group", "sex", "bmi_group", "children_group", "region"],
+    "without_children": ["age_group", "sex", "bmi_group", "region"],
+}
+
+
+def generalize(df):
+    df = df.copy()
+    df["age_group"] = pd.cut(
+        df["age"], bins=[18, 30, 40, 50, 65], right=False,
+        labels=["18-29", "30-39", "40-49", "50-64"],
+    ).astype(str)
+    df["bmi_group"] = pd.cut(
+        df["bmi"], bins=[float("-inf"), 18.5, 25, 30, float("inf")], right=False,
+        labels=["bajo peso", "normal", "sobrepeso", "obesidad"],
+    ).astype(str)
+    df["children_group"] = pd.cut(
+        df["children"], bins=[0, 1, 3, float("inf")], right=False,
+        labels=["0", "1-2", "3+"],
+    ).astype(str)
+    return df
+
+
+def evaluate_scheme(df, quasi_identifiers):
+    class_size = df.groupby(quasi_identifiers)["smoker"].transform("size")
+    published = df[class_size >= K]
+
+    smoker_values = published.groupby(quasi_identifiers)["smoker"].nunique()
+    without_diversity = smoker_values[smoker_values == 1]
+    sizes = published.groupby(quasi_identifiers).size()
+
+    summary = {
+        "quasi_identifiers": quasi_identifiers,
+        "equivalence_classes": int(df.groupby(quasi_identifiers).ngroups),
+        "k_before_suppression": int(class_size.min()),
+        "suppressed_records": int((class_size < K).sum()),
+        "published_records": len(published),
+        "published_classes": int(published.groupby(quasi_identifiers).ngroups),
+        "classes_without_smoker_diversity": len(without_diversity),
+        "records_without_smoker_diversity": int(sizes[without_diversity.index].sum()),
+    }
+    return summary, published
+
+
 def pregunta_01():
     """
     Una aseguradora quiere publicar datos de sus afiliados para que un grupo
@@ -80,4 +131,35 @@ def pregunta_01():
         }
     """
 
-    raise NotImplementedError
+    df = generalize(pd.read_csv("data/insurance.csv.gz"))
+
+    original_sizes = df.groupby(ORIGINAL_QUASI_IDENTIFIERS)["smoker"].transform("size")
+
+    schemes, published_by_scheme = {}, {}
+    for name, quasi_identifiers in SCHEMES.items():
+        schemes[name], published_by_scheme[name] = evaluate_scheme(df, quasi_identifiers)
+
+    selected = min(schemes, key=lambda name: schemes[name]["suppressed_records"])
+    published = published_by_scheme[selected]
+
+    report = {
+        "original_k": int(original_sizes.min()),
+        "original_unique_records": int((original_sizes == 1).sum()),
+        "schemes": schemes,
+        "selected_scheme": selected,
+        "mean_charges_original": float(df["charges"].mean()),
+        "mean_charges_published": float(published["charges"].mean()),
+        "smoker_rate_original": float((df["smoker"] == "yes").mean()),
+        "smoker_rate_published": float((published["smoker"] == "yes").mean()),
+    }
+
+    output = Path("submission")
+    output.mkdir(parents=True, exist_ok=True)
+    (output / "privacy_report.json").write_text(
+        json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    published[SCHEMES[selected] + ["smoker", "charges"]].to_csv(
+        output / "insurance_published.csv", index=False
+    )
+
+    return report

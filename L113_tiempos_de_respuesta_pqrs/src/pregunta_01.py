@@ -1,4 +1,35 @@
+from pathlib import Path
+
+import numpy as np
 import pandas as pd
+
+DEADLINE = 15
+DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+
+def load_requests():
+    frames = []
+    for channel in ["letter", "web"]:
+        df = pd.read_csv(f"data/historical_requests_{channel}.csv.gz").drop_duplicates()
+        df["channel"] = channel
+        frames.append(df)
+    df = pd.concat(frames, ignore_index=True)
+
+    df["in_date"] = pd.to_datetime(df["in_date"])
+    df["out_date"] = pd.to_datetime(df["out_date"])
+    df["answered"] = df["out_date"].notna()
+
+    answered = df["answered"]
+    df["calendar_days"] = (df["out_date"] - df["in_date"]).dt.days
+    df["business_days"] = np.nan
+    df.loc[answered, "business_days"] = np.busday_count(
+        (df.loc[answered, "in_date"] + pd.Timedelta(days=1)).values.astype("datetime64[D]"),
+        (df.loc[answered, "out_date"] + pd.Timedelta(days=1)).values.astype("datetime64[D]"),
+    )
+    df["on_time"] = answered & (df["business_days"] <= DEADLINE)
+    df["year"] = df["in_date"].dt.year
+    return df
+
 
 
 def pregunta_01() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
@@ -61,4 +92,46 @@ def pregunta_01() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
         ...
     """
 
-    raise NotImplementedError
+    df = load_requests()
+
+    channels = (
+        df.groupby("channel")
+        .agg(
+            requests=("channel", "size"),
+            answered=("answered", "sum"),
+            median_business_days=("business_days", "median"),
+            on_time_rate=("on_time", "mean"),
+        )
+        .reset_index()
+    )
+    channels.insert(3, "pending", channels["requests"] - channels["answered"])
+
+    yearly = (
+        df.groupby(["year", "channel"])
+        .agg(
+            requests=("channel", "size"),
+            pending=("answered", lambda answered: int((~answered).sum())),
+            on_time_rate=("on_time", "mean"),
+        )
+        .reset_index()
+    )
+
+    days = (
+        df.groupby("day_name")
+        .agg(
+            requests=("channel", "size"),
+            median_calendar_days=("calendar_days", "median"),
+            median_business_days=("business_days", "median"),
+        )
+        .reindex(DAYS)
+        .reset_index()
+    )
+
+    output = Path("submission")
+    output.mkdir(parents=True, exist_ok=True)
+    tables = [channels.round(4), yearly.round(4), days.round(4)]
+    names = ["channel_summary.csv", "yearly_summary.csv", "entry_day_summary.csv"]
+    for table, name in zip(tables, names):
+        table.to_csv(output / name, index=False)
+
+    return tuple(tables)

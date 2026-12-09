@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pandas as pd
 
 
@@ -43,4 +45,45 @@ def clean_campaign_data() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
         ...
     """
 
-    raise NotImplementedError
+    files = sorted(Path("data").glob("bank-marketing-campaing-*.csv.gz"))
+    df = pd.concat((pd.read_csv(file) for file in files), ignore_index=True)
+
+    client = pd.DataFrame(
+        {
+            "client_id": df["client_id"],
+            "age": df["age"],
+            "job": df["job"].str.replace(".", "", regex=False).str.replace("-", "_"),
+            "marital": df["marital"],
+            "education": df["education"]
+            .str.replace(".", "_", regex=False)
+            .replace("unknown", pd.NA),
+            "credit_default": (df["credit_default"] == "yes").astype(int),
+            "mortgage": (df["mortgage"] == "yes").astype(int),
+        }
+    )
+
+    last_contact_date = pd.to_datetime(
+        "2022-" + df["month"].str.lower() + "-" + df["day"].astype(str),
+        format="%Y-%b-%d",
+    )
+    campaign = pd.DataFrame(
+        {
+            "client_id": df["client_id"],
+            "number_contacts": df["number_contacts"],
+            "contact_duration": df["contact_duration"],
+            "previous_campaign_contacts": df["previous_campaign_contacts"],
+            "previous_outcome": (df["previous_outcome"] == "success").astype(int),
+            "campaign_outcome": (df["campaign_outcome"] == "yes").astype(int),
+            "last_contact_date": last_contact_date.dt.strftime("%Y-%m-%d"),
+        }
+    )
+
+    economics = df[["client_id", "cons_price_idx", "euribor_three_months"]]
+
+    output = Path("submission")
+    output.mkdir(parents=True, exist_ok=True)
+    client.to_csv(output / "client.csv", index=False)
+    campaign.to_csv(output / "campaign.csv", index=False)
+    economics.to_csv(output / "economics.csv", index=False)
+
+    return client, campaign, economics

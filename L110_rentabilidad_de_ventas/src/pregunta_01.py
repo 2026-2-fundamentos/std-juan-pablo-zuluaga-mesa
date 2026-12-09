@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pandas as pd
 
 
@@ -50,4 +52,69 @@ def pregunta_01() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
         ...
     """
 
-    raise NotImplementedError
+    df = pd.read_csv(
+        "data/superstore_orders.csv.gz", sep=";", decimal=",", encoding="utf-8-sig"
+    )
+    df["loss"] = df["Profit"].clip(upper=0).abs()
+    df["is_loss"] = df["Profit"] < 0
+    df["discount_band"] = pd.cut(
+        df["Discount"],
+        bins=[-1, 0, 0.05, 0.10, float("inf")],
+        labels=["0%", "1%-5%", "6%-10%", "más de 10%"],
+    )
+
+    summary = pd.DataFrame(
+        [
+            {
+                "lines": len(df),
+                "orders": df["Order ID"].nunique(),
+                "sales": df["Sales"].sum(),
+                "profit": df["Profit"].sum(),
+                "profit_margin": df["Profit"].sum() / df["Sales"].sum(),
+                "loss_lines": int(df["is_loss"].sum()),
+                "loss_line_rate": df["is_loss"].mean(),
+                "lost_profit": df["loss"].sum(),
+            }
+        ]
+    )
+
+    discounts = (
+        df.groupby("discount_band", observed=True)
+        .agg(
+            lines=("Profit", "size"),
+            sales=("Sales", "sum"),
+            profit=("Profit", "sum"),
+            loss_line_rate=("is_loss", "mean"),
+            lost_profit=("loss", "sum"),
+        )
+        .reset_index()
+    )
+    discounts["discount_band"] = discounts["discount_band"].astype(str)
+    discounts.insert(4, "profit_margin", discounts["profit"] / discounts["sales"])
+
+    segments = (
+        df.groupby(["Customer Segment", "Product Category"])
+        .agg(
+            lines=("Profit", "size"),
+            sales=("Sales", "sum"),
+            profit=("Profit", "sum"),
+            lost_profit=("loss", "sum"),
+        )
+        .reset_index()
+    )
+    segments.insert(5, "profit_margin", segments["profit"] / segments["sales"])
+    segments = (
+        segments[segments["lines"] >= 100]
+        .sort_values("lost_profit", ascending=False)
+        .head(5)
+        .reset_index(drop=True)
+    )
+
+    output = Path("submission")
+    output.mkdir(parents=True, exist_ok=True)
+    tables = [summary.round(4), discounts.round(4), segments.round(4)]
+    names = ["profitability_summary.csv", "discount_summary.csv", "priority_segments.csv"]
+    for table, name in zip(tables, names):
+        table.to_csv(output / name, index=False)
+
+    return tuple(tables)

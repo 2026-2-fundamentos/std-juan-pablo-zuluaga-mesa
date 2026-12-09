@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pandas as pd
 
 
@@ -58,4 +60,44 @@ def pregunta_01() -> tuple[pd.DataFrame, pd.DataFrame]:
         ...
     """
 
-    raise NotImplementedError
+    df = pd.read_csv("data/flights_by_carrier_day_hour.csv.gz")
+    columns = ["operated_flights", "delayed_departure_15_flights"]
+
+    hourly = df.groupby("scheduled_departure_hour")[columns].sum().reset_index()
+    hourly["delay_rate"] = hourly["delayed_departure_15_flights"] / hourly["operated_flights"]
+
+    by_hour = (
+        df.groupby(["reporting_airline", "scheduled_departure_hour"])[columns]
+        .sum()
+        .reset_index()
+        .merge(hourly[["scheduled_departure_hour", "delay_rate"]], on="scheduled_departure_hour")
+    )
+    by_hour["expected_delayed_flights"] = by_hour["operated_flights"] * by_hour["delay_rate"]
+
+    carriers = (
+        by_hour.groupby("reporting_airline")[columns + ["expected_delayed_flights"]]
+        .sum()
+        .reset_index()
+    )
+    carriers = carriers[carriers["operated_flights"] >= 100_000].copy()
+    carriers.insert(
+        3, "delay_rate",
+        carriers["delayed_departure_15_flights"] / carriers["operated_flights"],
+    )
+    carriers["observed_to_expected_ratio"] = (
+        carriers["delayed_departure_15_flights"] / carriers["expected_delayed_flights"]
+    )
+    carriers["crude_rank"] = carriers["delay_rate"].rank(ascending=False, method="min").astype(int)
+    carriers["adjusted_rank"] = (
+        carriers["observed_to_expected_ratio"].rank(ascending=False, method="min").astype(int)
+    )
+    carriers = carriers.sort_values("adjusted_rank").reset_index(drop=True)
+
+    output = Path("submission")
+    output.mkdir(parents=True, exist_ok=True)
+    hourly = hourly.round(4)
+    carriers = carriers.round(4)
+    hourly.to_csv(output / "hourly_delay_rates.csv", index=False)
+    carriers.to_csv(output / "carrier_adjusted_delays.csv", index=False)
+
+    return hourly, carriers
